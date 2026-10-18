@@ -55,3 +55,23 @@ it.each([
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+it.each([
+	{ args: ["unpublish", "Not_A_Slug", "--json"], code: "INVALID_INPUT" },
+	{ args: ["unpublish", "my-plugin", "--json"], code: "NOT_LOGGED_IN" },
+])(
+	"unpublish $args.1 reports $code as JSON without reading the manifest",
+	async ({ args, code }) => {
+		const dir = await mkdtemp(join(tmpdir(), "emdash-unpublish-"));
+		try {
+			await writeFile(join(dir, "emdash-plugin.jsonc"), "{}");
+			const result = await runCli(args, dir, { HOME: dir, USERPROFILE: dir });
+
+			expect(result.code).toBe(1);
+			const json = result.output.split("\n").find((line) => line.startsWith("{"));
+			expect(JSON.parse(json ?? "null")).toEqual({ error: { code, message: expect.any(String) } });
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	},
+);

@@ -31,6 +31,7 @@ emdash-plugin bundle                         Pack dist/ + assets into a registry
 emdash-plugin validate [path]                Validate emdash-plugin.jsonc against the schema
 emdash-plugin publish                        Build, upload, and publish a release
 emdash-plugin update-package [--yes]         Preview or apply package-profile changes
+emdash-plugin unpublish [slug] [--yes]       Preview or remove a package from the registry
 emdash-plugin profile setup                  Prepare the signed package profile for delegated releases
 emdash-plugin release setup                  Create the delegated-release GitHub Actions workflow
 emdash-plugin release plan                   Plan repository releases for GitHub Actions
@@ -43,7 +44,7 @@ emdash-plugin search <query>                 Free-text registry search
 emdash-plugin info <handle-or-did> <slug>    Show package details or listing-check status
 ```
 
-Run `emdash-plugin <command> --help` for the current arguments and flags. Commands intended for scripts, including `validate`, `publish`, `update-package`, `search`, `info`, `login`, and `whoami`, provide JSON output where their help lists `--json`. Discovery commands accept `--registry-url <url>` or the `EMDASH_REGISTRY_URL` environment variable.
+Run `emdash-plugin <command> --help` for the current arguments and flags. Commands intended for scripts, including `validate`, `publish`, `update-package`, `unpublish`, `search`, `info`, `login`, and `whoami`, provide JSON output where their help lists `--json`. Discovery commands accept `--registry-url <url>` or the `EMDASH_REGISTRY_URL` environment variable.
 
 Human-readable output identifies registry packages as `@<publisher-handle>/<slug>`. An npm package name is labelled **npm package** when build diagnostics need to show it.
 
@@ -169,6 +170,31 @@ emdash-plugin update-package --yes
 ```
 
 The write uses the current record CID as a precondition. If another process changes the profile after the command reads it, the update fails with `STALE_RECORD` instead of overwriting the newer record. Removing an optional property from the manifest leaves its published value unchanged; set the intended replacement explicitly.
+
+## `unpublish`
+
+`unpublish` removes a package from the registry by deleting its package profile from your repository. Run it from the plugin directory to read the slug from `emdash-plugin.jsonc`, or pass the slug when the manifest no longer uses it:
+
+```sh
+emdash-plugin unpublish
+emdash-plugin unpublish my-old-plugin
+```
+
+Both forms print the profile that would be deleted and what stays in place. Pass `--yes` to delete it:
+
+```sh
+emdash-plugin unpublish --yes
+```
+
+Once the registry processes the deletion, search, `info`, the plugins site, and the admin plugin browser stop listing the package, and new installs fail. The plugins site can serve a cached page for a few minutes.
+
+Unpublishing hides the package; it does not erase it:
+
+- Sites that installed the plugin keep running their copy and are offered no updates.
+- Release records and their bundles stay in your repository and remain publicly readable.
+- Published version numbers stay used. To publish the package again, run `publish` with a new version; `publish --allow-overwrite` does not bring back an existing version.
+
+`publish` creates a new package profile without delegated release settings. If the package used [`profile setup`](#profile-setup), run it again after re-publishing.
 
 ## `profile setup`
 

@@ -19,6 +19,7 @@
  *   - profile        — prepare a package profile for delegated releases
  *   - release        — set up and manage delegated release workflows
  *   - update-package — edit an already-published package without a new release
+ *   - unpublish      — remove a package from the registry
  *   - validate       — validate an emdash-plugin.jsonc manifest against the v1 schema
  *
  * EXPERIMENTAL: this CLI targets `com.emdashcms.experimental.*` and the
@@ -39,6 +40,7 @@ import { publishCommand } from "./commands/publish.js";
 import { releaseCommand } from "./commands/release.js";
 import { searchCommand } from "./commands/search.js";
 import { switchCommand } from "./commands/switch.js";
+import { unpublishCommand } from "./commands/unpublish.js";
 import { updatePackageCommand } from "./commands/update-package.js";
 import { validateCommand } from "./commands/validate.js";
 import { whoamiCommand } from "./commands/whoami.js";
@@ -65,6 +67,7 @@ const main = defineCommand({
 		publish: publishCommand,
 		release: releaseCommand,
 		"update-package": updatePackageCommand,
+		unpublish: unpublishCommand,
 		validate: validateCommand,
 	},
 });

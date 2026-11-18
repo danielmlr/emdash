@@ -54,6 +54,7 @@ const UNIT_PACKAGE_BY_PATH = new Map([
 	["packages/cloudflare/", "@emdash-cms/cloudflare"],
 	["packages/contentful-to-portable-text/", "@emdash-cms/contentful-to-portable-text"],
 	["packages/create-emdash/", "create-emdash"],
+	["packages/fleet/", "@emdash-cms/fleet"],
 	["packages/gutenberg-to-portable-text/", "@emdash-cms/gutenberg-to-portable-text"],
 	["packages/marketplace/", "@emdash-cms/marketplace"],
 	["packages/plugin-cli/", "@emdash-cms/plugin-cli"],

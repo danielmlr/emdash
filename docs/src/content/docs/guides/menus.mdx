@@ -36,6 +36,8 @@ Content and taxonomy menu items store a reference rather than a finished URL. Wh
 | Collection archive | `/{collection}/` |
 | Custom link | The external URL or root-relative path entered by the editor |
 
+`getMenu()` leaves out a content item when none of its entry's translations is published, for example because the entry is deleted, in the trash, or still a draft. A translation in the trash or not yet published counts as missing, so the item falls back to another translation. When an item is left out, its child items are left out with it. In edit mode, items that link to unpublished entries stay in the menu.
+
 Each returned item also contains its label, optional target, title attribute, CSS classes, and nested `children`. The rendering example below uses those values directly.
 
 ## Render a menu
@@ -106,7 +108,9 @@ function menuHref(url: string) {
 )}
 ```
 
-`getMenu()` chooses the explicit `locale` first, then the current request locale, then the configured default locale. If a menu or referenced entry is missing in that locale, lookup follows the configured fallback chain.
+`getMenu()` chooses the explicit `locale` first, then the current request locale (set for preview and visual editing), then the configured default locale. If a menu or referenced entry is missing in that locale, lookup follows the configured fallback chain.
+
+On anonymous multilingual pages, implicit menu and taxonomy-term calls use the default locale. When layout prefetching is enabled for an HTML navigation on a concurrent, request-scoped remote backend, it targets `Astro.currentLocale`. Pass `{ locale: Astro.currentLocale }` to `getMenu()` and `getTaxonomyTerms()` when rendering translated navigation to reuse that prefetched data. Default-locale reads on another locale's page load separately. This also affects menu widgets rendered by EmDash's built-in `WidgetRenderer`, which currently calls `getMenu()` without a locale.
 
 Menu item URLs contain the collection URL pattern or taxonomy path, but they do not contain Astro's locale prefix. The `menuHref()` helper adds that prefix to root-relative links and leaves external links unchanged.
 
@@ -125,6 +129,6 @@ A menu widget places an existing menu inside a [widget area](/guides/widgets/). 
 
 Use `getMenus()` when a template needs the available menu definitions rather than one menu's items. The [runtime API reference](/reference/api/#menus) documents the query signatures and return values.
 
-For programmatic menu changes, authenticate with a Bearer token and add `X-EmDash-Request: 1` to every state-changing request. See the [menu endpoints](/reference/rest-api/#menu-endpoints) for request bodies and responses.
+For programmatic menu changes, authenticate with a Bearer token and add `X-EmDash-Request: 1` to every state-changing request. See the [menu endpoints](/reference/rest-api/#menus) for the available operations.
 
 See [Internationalization](/guides/internationalization/) for locale routing and fallback configuration.

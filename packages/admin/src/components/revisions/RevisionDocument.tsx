@@ -36,9 +36,9 @@ import {
 import { revisionTargetElementId } from "./revision-format.js";
 import { ChangePrefix, DiffText, EmptyValue, RunsText, visibleText } from "./RevisionSegments.js";
 
-const DOCUMENT_ROOT_CLASSES = "emdash-document flow-root min-h-32 pb-2";
+const DOCUMENT_ROOT_CLASSES = "emdash-document flow-root min-h-32 pt-1 pb-2";
 const BOXED_ROOT_CLASSES =
-	"prose prose-sm sm:prose-base flow-root w-full max-w-[calc(75ch+8rem)] mx-auto min-h-[200px] p-4 ps-14 pe-14 sm:ps-16 sm:pe-16";
+	"prose prose-sm sm:prose-base flow-root w-full max-w-[calc(75ch+8rem)] mx-auto min-h-[200px] p-4 pt-5 ps-14 pe-14 sm:ps-16 sm:pe-16";
 
 interface RowProps {
 	row: BlockRow;
@@ -306,15 +306,10 @@ const ImageRow = React.memo(function ImageRow({
 							<ImageBroken className="size-5" aria-hidden="true" />
 						</div>
 					)}
-					{caption ? (
+					{caption && (
 						<figcaption className="text-center text-sm text-kumo-subtle mt-2" dir="auto">
 							{caption}
 						</figcaption>
-					) : (
-						// The editor keeps a line for typing a caption under every image.
-						<div aria-hidden="true" className="mt-2 text-sm">
-							<br />
-						</div>
 					)}
 				</figure>
 			</div>

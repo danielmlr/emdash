@@ -11,15 +11,16 @@
 
 import { Button } from "@cloudflare/kumo";
 import { useLingui } from "@lingui/react/macro";
-import { ArrowsClockwise, Trash, VideoCameraSlash } from "@phosphor-icons/react";
+import { ArrowsClockwise, Subtitles, Trash, VideoCameraSlash } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { Node, mergeAttributes, type Editor } from "@tiptap/core";
+import type { Editor } from "@tiptap/core";
 import type { NodeType } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import * as React from "react";
 
+import { isDimension, isString } from "../../internal/video-block.js";
 import { fetchMediaItem, type MediaItem } from "../../lib/api/media.js";
 import {
 	canonicalMediaProviderId,
@@ -28,76 +29,9 @@ import {
 } from "../../lib/media-utils.js";
 import { cn } from "../../lib/utils";
 import { getLocaleDir } from "../../locales/config.js";
+import { VideoBlockNode } from "../../portable-text/schema.js";
 import { MediaPickerModal } from "../MediaPickerModal";
-
-type FieldCheck = (value: unknown) => boolean;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
-const isString = (value: unknown): value is string => typeof value === "string";
-const isDimension = (value: unknown): value is number =>
-	typeof value === "number" && Number.isInteger(value) && value >= 1;
-
-const hasOnly = (record: Record<string, unknown>, fields: Map<string, FieldCheck>) =>
-	Object.entries(record).every(
-		([key, value]) => value === undefined || (fields.get(key)?.(value) ?? false),
-	);
-
-const ASSET_FIELDS = new Map<string, FieldCheck>([
-	["_ref", isString],
-	["url", isString],
-	["provider", isString],
-]);
-
-const isAsset = (value: unknown): value is Record<string, unknown> =>
-	isRecord(value) && isString(value._ref) && hasOnly(value, ASSET_FIELDS);
-
-const VIDEO_FIELDS = new Map<string, FieldCheck>([
-	["_type", () => true],
-	["_key", () => true],
-	["asset", isAsset],
-	["caption", isString],
-	["width", isDimension],
-	["height", isDimension],
-]);
-
-/**
- * Whether a block is the editor's own video block. A `video` block with other
- * fields, or values of other types, belongs to a plugin.
- */
-export function isVideoBlock(block: unknown): boolean {
-	return isRecord(block) && block._type === "video" && hasOnly(block, VIDEO_FIELDS);
-}
-
-/** A video block's node attributes. */
-export function videoNodeAttrs(block: unknown): Record<string, unknown> {
-	const record = isRecord(block) ? block : {};
-	const asset = isRecord(record.asset) ? record.asset : {};
-	return {
-		src: isString(asset.url) ? asset.url : "",
-		mediaId: isString(asset._ref) ? asset._ref : null,
-		provider: isString(asset.provider) ? asset.provider : null,
-		caption: isString(record.caption) ? record.caption : "",
-		width: isDimension(record.width) ? record.width : null,
-		height: isDimension(record.height) ? record.height : null,
-	};
-}
-
-/** A video node's Portable Text fields, written only when set. */
-export function videoBlockFields(attrs: Record<string, unknown>): Record<string, unknown> {
-	const { src, mediaId, provider, caption, width, height } = attrs;
-	const asset: Record<string, string> = { _ref: isString(mediaId) ? mediaId : "" };
-	if (isString(src) && src) asset.url = src;
-	if (isString(provider) && provider && provider !== "local") asset.provider = provider;
-	// An empty block has no media id, file or provider.
-	const empty = !isString(mediaId) && !asset.url && !asset.provider;
-	return {
-		...(empty ? {} : { asset }),
-		...(isString(caption) && caption ? { caption } : {}),
-		...(isDimension(width) ? { width } : {}),
-		...(isDimension(height) ? { height } : {}),
-	};
-}
+import { useCaptionField, useCaptionText } from "./useCaptionField.js";
 
 /** Node attributes for a picked or uploaded Media Library video. */
 export function mediaItemToVideoAttrs(item: MediaItem) {
@@ -174,6 +108,10 @@ function VideoNodeView({
 	const [pickerOpen, setPickerOpen] = React.useState(false);
 	const captionRef = React.useRef<HTMLTextAreaElement>(null);
 	const caption = isString(attrs.caption) ? attrs.caption : "";
+	const captionField = useCaptionField(caption);
+	const captionText = useCaptionText(caption, (value) => {
+		if (editor.isEditable) updateAttributes({ caption: value });
+	});
 	const width = isDimension(attrs.width) ? attrs.width : undefined;
 	const height = isDimension(attrs.height) ? attrs.height : undefined;
 	const figureRef = React.useRef<HTMLElement>(null);
@@ -319,7 +257,9 @@ function VideoNodeView({
 
 				{editable ? (
 					// Inline-size containment keeps the caption's placeholder text from widening the block.
-					<figcaption className="mt-2 [contain:inline-size]">
+					<figcaption
+						className={cn("mt-2 [contain:inline-size]", !captionField.shown && "sr-only")}
+					>
 						<textarea
 							ref={captionRef}
 							aria-label={t`Caption`}
@@ -327,12 +267,14 @@ function VideoNodeView({
 							rows={1}
 							tabIndex={-1}
 							dir="auto"
-							value={caption}
+							value={captionText.value}
 							data-video-stop=""
-							onChange={(event) => {
-								if (editor.isEditable) updateAttributes({ caption: event.target.value });
+							onChange={captionText.onChange}
+							onFocus={() => {
+								captionField.onFocus();
+								selectBlock(false);
 							}}
-							onFocus={() => selectBlock(false)}
+							onBlur={captionField.onBlur}
 							onKeyDown={handleCaptionKeyDown}
 							className="block w-full resize-none field-sizing-content rounded-sm bg-transparent text-center text-sm text-kumo-subtle placeholder:text-kumo-placeholder focus:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus/50"
 						/>
@@ -375,6 +317,21 @@ function VideoNodeView({
 							variant="ghost"
 							shape="square"
 							size="sm"
+							className={cn(pillButtonClass, caption && "bg-kumo-tint text-kumo-link")}
+							aria-label={caption ? t`Edit caption` : t`Add caption`}
+							aria-pressed={Boolean(caption)}
+							title={caption ? t`Edit caption` : t`Add caption`}
+							tabIndex={-1}
+							data-video-stop=""
+							onClick={() => captionRef.current?.focus()}
+						>
+							<Subtitles className="size-4" aria-hidden="true" />
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							shape="square"
+							size="sm"
 							className={pillButtonClass}
 							aria-label={t`Delete video`}
 							title={t`Delete video`}
@@ -407,62 +364,8 @@ function VideoNodeView({
 	);
 }
 
-function textAttribute(name: string, attribute: string, fallback: string | null) {
-	return {
-		default: fallback,
-		parseHTML: (element: HTMLElement) =>
-			element.getAttribute(`data-video-${attribute}`) ?? fallback,
-		renderHTML: (attributes: Record<string, unknown>) => {
-			const value = attributes[name];
-			return isString(value) && value ? { [`data-video-${attribute}`]: value } : {};
-		},
-	};
-}
-
-function numberAttribute(name: string) {
-	return {
-		default: null,
-		parseHTML: (element: HTMLElement) => {
-			const value = Number(element.getAttribute(`data-video-${name}`));
-			return isDimension(value) ? value : null;
-		},
-		renderHTML: (attributes: Record<string, unknown>) =>
-			isDimension(attributes[name]) ? { [`data-video-${name}`]: String(attributes[name]) } : {},
-	};
-}
-
-/**
- * TipTap extension: video block.
- *
- * A top-level atom. The editor's global drag handle moves it, so dragging the
- * player's seek bar can't move the block.
- */
-export const VideoExtension = Node.create({
-	name: "videoBlock",
-	group: "topBlock",
-	atom: true,
-	draggable: false,
-	selectable: true,
-
-	addAttributes() {
-		return {
-			src: textAttribute("src", "src", ""),
-			mediaId: textAttribute("mediaId", "media-id", null),
-			provider: textAttribute("provider", "provider", null),
-			caption: textAttribute("caption", "caption", ""),
-			width: numberAttribute("width"),
-			height: numberAttribute("height"),
-		};
-	},
-
-	parseHTML() {
-		return [{ tag: "figure[data-video-block]" }];
-	},
-
-	renderHTML({ HTMLAttributes }) {
-		return ["figure", mergeAttributes(HTMLAttributes, { "data-video-block": "" })];
-	},
-
+/** TipTap extension: video block. */
+export const VideoExtension = VideoBlockNode.extend({
 	addNodeView() {
 		return ReactNodeViewRenderer(VideoNodeView, { stopEvent });
 	},

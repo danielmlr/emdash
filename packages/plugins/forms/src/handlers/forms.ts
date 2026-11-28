@@ -1,7 +1,8 @@
 /**
  * Form CRUD route handlers.
  *
- * Admin-only routes for managing form definitions.
+ * `forms/list` also serves editors (`plugins:read`), without the webhook URL. Creating,
+ * updating, duplicating and deleting forms stay admin-only (`plugins:manage`).
  */
 
 import type { RouteContext, StorageCollection } from "emdash";
@@ -28,14 +29,30 @@ function submissions(ctx: RouteContext): StorageCollection {
 
 // ─── List Forms ──────────────────────────────────────────────────
 
+/** `Role.ADMIN` from @emdash-cms/auth; plugins do not depend on that package. */
+export const ADMIN_ROLE = 50;
+
+/** The webhook URL is a credential (for Slack or Discord it is all anyone needs to post). */
+function withoutWebhookUrl(form: FormDefinition): FormDefinition {
+	const settings = { ...form.settings };
+	delete settings.webhookUrl;
+	return { ...form, settings };
+}
+
 export async function formsListHandler(ctx: RouteContext) {
 	const result = await forms(ctx).query({
 		orderBy: { createdAt: "desc" },
 		limit: 100,
 	});
 
+	// No user (token without a bound user) is treated like a non-admin.
+	const isAdmin = (ctx.user?.role ?? 0) >= ADMIN_ROLE;
+
 	return {
-		items: result.items.map((item) => ({ id: item.id, ...item.data })),
+		items: result.items.map((item) => ({
+			id: item.id,
+			...(isAdmin ? item.data : withoutWebhookUrl(item.data)),
+		})),
 		hasMore: result.hasMore,
 		cursor: result.cursor,
 	};
@@ -127,7 +144,16 @@ export async function formsUpdateHandler(ctx: RouteContext<FormUpdateInput>) {
 		name: input.name ?? existing.name,
 		slug: input.slug ?? existing.slug,
 		pages: input.pages ?? existing.pages,
-		settings: input.settings ? { ...existing.settings, ...input.settings } : existing.settings,
+		settings: input.settings
+			? {
+					...existing.settings,
+					...input.settings,
+					autoresponder:
+						input.settings.autoresponder === null
+							? undefined
+							: (input.settings.autoresponder ?? existing.settings.autoresponder),
+				}
+			: existing.settings,
 		status: input.status ?? existing.status,
 		updatedAt: new Date().toISOString(),
 	};
@@ -136,7 +162,22 @@ export async function formsUpdateHandler(ctx: RouteContext<FormUpdateInput>) {
 	if (updated.settings.redirectUrl === "") updated.settings.redirectUrl = undefined;
 	if (updated.settings.webhookUrl === "") updated.settings.webhookUrl = undefined;
 
-	await forms(ctx).put(input.id, updated);
+	// Write only the edited fields, so counters recorded since the read above are kept and a form
+	// deleted in the meantime is not recreated
+	const saved = await forms(ctx).updateIf(input.id, {
+		where: {},
+		set: {
+			name: updated.name,
+			slug: updated.slug,
+			pages: updated.pages,
+			settings: updated.settings,
+			status: updated.status,
+			updatedAt: updated.updatedAt,
+		},
+	});
+	if (!saved.applied) {
+		throw PluginRouteError.notFound("Form not found");
+	}
 
 	// Update digest cron if settings changed
 	if (ctx.cron) {
@@ -156,7 +197,7 @@ export async function formsUpdateHandler(ctx: RouteContext<FormUpdateInput>) {
 		}
 	}
 
-	return { id: input.id, ...updated };
+	return { id: input.id, ...saved.data };
 }
 
 // ─── Delete Form ─────────────────────────────────────────────────

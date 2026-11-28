@@ -1,9 +1,11 @@
-import { Toast } from "@cloudflare/kumo";
+import { useKumoToastManager } from "@cloudflare/kumo";
 import { useLingui } from "@lingui/react/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { restoreRevision, type ContentItem, type RevisionListItem } from "../../lib/api";
+import { useRoomOperations } from "../../lib/co-editing/operations.js";
+import { invalidateContentViews } from "../../lib/invalidate-content-views.js";
 import { isolate } from "../../lib/utils.js";
 import { ConfirmDialog } from "../ConfirmDialog.js";
 import { getMutationError } from "../DialogError.js";
@@ -49,8 +51,16 @@ export function RevisionRestoreDialog({
 	const { t } = useLingui();
 	const format = useRevisionFormat();
 	const queryClient = useQueryClient();
-	const toastManager = Toast.useToastManager();
+	const toastManager = useKumoToastManager();
+	const operations = useRoomOperations();
 	const when = isolate(format.when(revisionDate(revision.createdAt)));
+	// In a room everyone's edits are saved before the restore, so what it can lose is typing that
+	// lands while it runs.
+	const warning = operations.inRoom
+		? t`Anything typed into the changed fields during the restore will be lost.`
+		: isDirty
+			? t`Your unsaved changes will be lost.`
+			: null;
 	const shownRef = React.useRef(false);
 	React.useEffect(() => {
 		shownRef.current = open;
@@ -60,9 +70,13 @@ export function RevisionRestoreDialog({
 	}, [open]);
 
 	const restore = useMutation({
-		mutationFn: (revisionId: string) => restoreRevision(revisionId),
+		mutationFn: async (revisionId: string) => {
+			await operations.prepare();
+			return restoreRevision(revisionId);
+		},
 		onSuccess: async (restoredItem) => {
 			onRestoreStart(restoredItem);
+			void invalidateContentViews(queryClient, { collection, id: entryId });
 			void queryClient.invalidateQueries({ queryKey: ["content", collection, entryId] });
 			void queryClient.invalidateQueries({ queryKey: ["revisions", collection, entryId] });
 			if (onRevisionRestored) {
@@ -81,7 +95,7 @@ export function RevisionRestoreDialog({
 				description: scheduled
 					? t`The version from ${when} is now your draft. It goes live at the scheduled time.`
 					: t`The version from ${when} is now your draft. Publish when you're ready.`,
-				type: "success",
+				variant: "success",
 			});
 		},
 		onError: (error) => {
@@ -90,7 +104,7 @@ export function RevisionRestoreDialog({
 			toastManager.add({
 				title: t`Restore failed`,
 				description: getMutationError(error) ?? undefined,
-				type: "error",
+				variant: "error",
 			});
 		},
 	});
@@ -104,8 +118,8 @@ export function RevisionRestoreDialog({
 		<ConfirmDialog
 			open={open}
 			onClose={onClose}
-			compact
 			variant="primary"
+			undoable={operations.inRoom || !isDirty}
 			title={t`Restore this version?`}
 			description={
 				<>
@@ -116,12 +130,10 @@ export function RevisionRestoreDialog({
 						: scheduled
 							? t`The version from ${when} becomes your draft and goes live at the scheduled time.`
 							: t`The version from ${when} becomes your draft. The live site won't change until you publish.`}
-					{isDirty && (
+					{warning && (
 						<>
 							{" "}
-							<span className="mt-2 block font-medium text-kumo-default">
-								{t`Your unsaved changes will be lost.`}
-							</span>
+							<span className="mt-2 block font-medium text-kumo-default">{warning}</span>
 						</>
 					)}
 				</>
@@ -129,7 +141,6 @@ export function RevisionRestoreDialog({
 			confirmLabel={t`Restore`}
 			pendingLabel={t`Restoring…`}
 			isPending={restore.isPending || restorePending}
-			preventCloseWhilePending
 			error={restore.error}
 			onConfirm={() => restore.mutate(revision.id)}
 		/>

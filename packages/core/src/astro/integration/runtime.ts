@@ -25,6 +25,7 @@ import type {
 } from "../../plugins/types.js";
 import type { RegistryConfigOption } from "../../registry/types.js";
 import type { StorageDescriptor } from "../storage/types.js";
+import type { HideableAdminNavItem } from "./admin-nav.js";
 
 export type { RegistryConfig, RegistryConfigOption } from "../../registry/types.js";
 
@@ -80,6 +81,10 @@ export interface StorageCollectionDeclaration {
 export interface PluginDescriptor<TOptions extends object = object> {
 	/** Unique plugin identifier */
 	id: string;
+	/** Human-readable plugin name */
+	displayName?: string;
+	/** Description shown in plugin management UI */
+	description?: string;
 	/** Plugin version (semver) */
 	version: string;
 	/** Module specifier to import (e.g., "@emdash-cms/plugin-api-test") */
@@ -365,6 +370,18 @@ export interface EmDashConfig {
 	mcp?: boolean;
 
 	/**
+	 * Real-time co-editing of entries in collections with revisions.
+	 *
+	 * Runs on `@astrojs/node`, outside `node:cluster` workers, and on
+	 * `@astrojs/cloudflare` with the `EMDASH_ROOMS` Durable Object binding.
+	 * Elsewhere the editor uses single-editor mode with edit locks. Changing
+	 * it needs a rebuild.
+	 *
+	 * @default false
+	 */
+	coEditing?: boolean;
+
+	/**
 	 * Plugin marketplace URL
 	 *
 	 * Existing marketplace-installed plugins use this URL for updates.
@@ -435,6 +452,14 @@ export interface EmDashConfig {
 	 * ```
 	 */
 	maxUploadSize?: number;
+
+	/**
+	 * Generate blurhash and dominant-color placeholders during image upload.
+	 *
+	 * Defaults to `true`. Set to `false` to skip server-side LQIP generation
+	 * while preserving dimensions, validation, and content hashing.
+	 */
+	imagePlaceholders?: boolean;
 
 	/**
 	 * Public browser-facing origin for the site.
@@ -668,6 +693,19 @@ export interface EmDashConfig {
 		 * ```
 		 */
 		locales?: string[];
+		/**
+		 * Built-in sidebar and command palette entries to hide, for sites that
+		 * don't use those features. The pages stay reachable by URL. Unknown
+		 * names fail the build.
+		 *
+		 * @example
+		 * ```ts
+		 * emdash({
+		 *   admin: { hiddenNavItems: ["comments", "redirects", "widgets"] },
+		 * })
+		 * ```
+		 */
+		hiddenNavItems?: HideableAdminNavItem[];
 	};
 
 	/**
@@ -701,6 +739,14 @@ export interface EmDashConfig {
 	 * `env:astro` requirement can be evaluated against the real host version.
 	 */
 	astroVersion?: string;
+
+	/**
+	 * Whether the host site defines its own `src/pages/robots.txt` route, which
+	 * replaces the injected one and its `seo.robotsTxt` and
+	 * `seo.disallowAiTraining` output. Populated by the integration's
+	 * `astro:config:setup` hook (not authored by the user).
+	 */
+	robotsTxtOverridden?: boolean;
 }
 
 const STORED_CONFIG_KEY = Symbol.for("emdash:stored-config");

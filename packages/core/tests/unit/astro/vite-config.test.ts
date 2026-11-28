@@ -1,18 +1,19 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { AstroConfig } from "astro";
-import { createServer } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { build, createServer } from "vite";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
 	createViteConfig,
 	linguiMacroPlugin,
 	pathToImportUrl,
 } from "../../../src/astro/integration/vite-config.js";
+import { getRuntimeHolder } from "../../../src/astro/runtime-holder.js";
 
 // Vite/Rollup type hook fields as `T | { handler: T; order?: ... }`. This
 // plugin always uses the plain-function form, so unwrap that shape to get a
@@ -206,6 +207,41 @@ describe("createViteConfig use-sync-external-store shim aliasing", () => {
 		return alias.replacement;
 	}
 
+	it.each([
+		["use-sync-external-store/shim", "useSyncExternalStore"],
+		["use-sync-external-store/shim/index.js", "useSyncExternalStore"],
+		["use-sync-external-store/shim/with-selector", "useSyncExternalStoreWithSelector"],
+		["use-sync-external-store/shim/with-selector.js", "useSyncExternalStoreWithSelector"],
+	])("bundles default and named imports from %s", async (specifier, hook) => {
+		const config = buildConfig("@astrojs/node");
+		const entry = resolve("shim-consumer.js");
+
+		await expect(
+			build({
+				configFile: false,
+				logLevel: "silent",
+				resolve: config.resolve,
+				plugins: [
+					{
+						name: "shim-consumer",
+						resolveId: (id) => (id === entry ? entry : null),
+						load: (id) =>
+							id === entry
+								? `import hooks, { ${hook} } from "${specifier}";
+export const named = ${hook};
+export const fromDefault = hooks.${hook};`
+								: null,
+					},
+				],
+				build: {
+					write: false,
+					lib: { entry, formats: ["es"], fileName: "shim-consumer" },
+					rollupOptions: { external: ["react"] },
+				},
+			}),
+		).resolves.toBeDefined();
+	});
+
 	// Regression: with pnpm + React 18+, @tiptap/react pulls in
 	// `use-sync-external-store/shim` (CJS). Vite can't pre-bundle from the
 	// virtual store, so browsers get raw CJS and InlinePortableTextEditor
@@ -377,6 +413,58 @@ describe("createViteConfig inline Portable Text hydration deps", () => {
 	});
 });
 
+describe("createViteConfig co-editing client deps", () => {
+	const monorepoDemoRoot = new URL("../../../../../demos/simple/", import.meta.url);
+	const adminSource = fileURLToPath(new URL("../../../../admin/src/", import.meta.url));
+	const STATIC_IMPORT = /^\s*(?:import|export)\s+(type\s+)?(?:[^;]*?\sfrom\s+)?["']([^"']+)["']/gm;
+
+	/** The packages a module statically loads, directly or through the modules it loads. */
+	function packagesLoadedBy(entry: string): Set<string> {
+		const packages = new Set<string>();
+		const seen = new Set<string>();
+		const pending = [join(adminSource, entry)];
+		while (pending.length > 0) {
+			const file = pending.pop()!;
+			if (seen.has(file)) continue;
+			seen.add(file);
+			for (const match of readFileSync(file, "utf8").matchAll(STATIC_IMPORT)) {
+				const specifier = match[2]!;
+				if (match[1]) continue;
+				if (!specifier.startsWith(".")) {
+					packages.add(specifier);
+					continue;
+				}
+				const stem = resolve(dirname(file), specifier).replace(/\.js$/, "");
+				const path = [`${stem}.ts`, `${stem}.tsx`, join(stem, "index.ts")].find(existsSync);
+				if (path) pending.push(path);
+			}
+		}
+		return packages;
+	}
+
+	it("pre-bundles every package the co-editing chunk adds to the admin's", () => {
+		const config = createViteConfig(
+			{
+				serializableConfig: {},
+				resolvedConfig: { coEditing: true } as never,
+				pluginDescriptors: [],
+				astroConfig: { root: monorepoDemoRoot, adapter: { name: "@astrojs/node" } } as AstroConfig,
+			},
+			"dev",
+		);
+		const include = config.optimizeDeps?.include ?? [];
+		const admin = packagesLoadedBy("index.ts");
+		const chunk = [...packagesLoadedBy("lib/co-editing/replica/index.ts")].filter(
+			(name) => !admin.has(name),
+		);
+
+		expect(chunk.length).toBeGreaterThan(0);
+		expect(
+			chunk.filter((name) => !include.includes(`emdash > @emdash-cms/admin > ${name}`)),
+		).toEqual([]);
+	});
+});
+
 describe("createViteConfig Astro logger optimization", () => {
 	const astroSevenRoot = new URL("../../../../../demos/cloudflare/", import.meta.url);
 	let projectWithoutConsoleLoggerRoot: URL;
@@ -424,5 +512,117 @@ describe("createViteConfig Astro logger optimization", () => {
 		const config = buildConfig(projectWithoutConsoleLoggerRoot);
 
 		expect(config.ssr?.optimizeDeps?.include).not.toContain("astro/logger/console");
+	});
+});
+
+describe("createViteConfig runtime shutdown plugin", () => {
+	const projectRoot = new URL("../../../../../demos/simple/", import.meta.url);
+
+	function buildConfig(adapter: string, command: "dev" | "build" = "dev") {
+		return createViteConfig(
+			{
+				serializableConfig: {},
+				resolvedConfig: {} as never,
+				pluginDescriptors: [],
+				astroConfig: {
+					root: projectRoot,
+					adapter: { name: adapter },
+				} as AstroConfig,
+			},
+			command,
+		);
+	}
+
+	async function createViteTestServer(config: ReturnType<typeof createViteConfig>) {
+		return createServer({
+			configFile: false,
+			logLevel: "silent",
+			plugins: config.plugins,
+			optimizeDeps: { disabled: true },
+		});
+	}
+
+	it("shuts down and detaches the runtime before close resolves", async () => {
+		const shutdown = vi.fn<() => Promise<void>>();
+		let resolveShutdown!: () => void;
+		shutdown.mockImplementation(
+			() =>
+				new Promise<void>((finish) => {
+					resolveShutdown = finish;
+				}),
+		);
+		const holder = getRuntimeHolder();
+		holder.instance = { shutdown } as never;
+		const server = await createViteTestServer(buildConfig("@astrojs/node"));
+
+		try {
+			const close = server.close();
+			await vi.waitFor(() => expect(shutdown).toHaveBeenCalledTimes(1));
+			expect(getRuntimeHolder()).not.toBe(holder);
+			expect(holder.instance).toBeNull();
+			let closed = false;
+			void close.then(() => {
+				closed = true;
+				return undefined;
+			});
+			await Promise.resolve();
+			expect(closed).toBe(false);
+
+			resolveShutdown();
+			await close;
+		} finally {
+			resolveShutdown?.();
+			await server.close().catch(() => undefined);
+		}
+		expect(shutdown).toHaveBeenCalledOnce();
+	});
+
+	it("does nothing when no runtime is held", async () => {
+		const holder = getRuntimeHolder();
+		holder.instance = null;
+		const server = await createViteTestServer(buildConfig("@astrojs/node"));
+
+		await expect(server.close()).resolves.toBeUndefined();
+		expect(getRuntimeHolder()).not.toBe(holder);
+	});
+
+	it("detaches the runtime even when shutdown fails", async () => {
+		const error = new Error("shutdown failed");
+		const shutdown = vi.fn<() => Promise<void>>().mockRejectedValue(error);
+		const holder = getRuntimeHolder();
+		holder.instance = { shutdown } as never;
+		const server = await createViteTestServer(buildConfig("@astrojs/node"));
+		const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			// Vite settles close hooks even when a plugin rejects.
+			await server.close();
+			expect(shutdown).toHaveBeenCalledTimes(1);
+			expect(getRuntimeHolder()).not.toBe(holder);
+			expect(holder.instance).toBeNull();
+			expect(logError).toHaveBeenCalledWith("[emdash] runtime shutdown failed:", error);
+		} finally {
+			logError.mockRestore();
+		}
+	});
+
+	it.each([
+		["build", "@astrojs/node"],
+		["dev on Cloudflare", "@astrojs/cloudflare"],
+	] as const)("does not execute the shutdown plugin for %s", async (command, adapter) => {
+		const shutdown = vi.fn<() => Promise<void>>();
+		const holder = getRuntimeHolder();
+		holder.instance = { shutdown } as never;
+		const server = await createViteTestServer(
+			buildConfig(adapter, command === "build" ? "build" : "dev"),
+		);
+
+		try {
+			await server.close();
+			expect(shutdown).not.toHaveBeenCalled();
+			expect(getRuntimeHolder()).toBe(holder);
+		} finally {
+			holder.instance = null;
+		}
 	});
 });

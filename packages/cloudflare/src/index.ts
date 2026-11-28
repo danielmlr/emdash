@@ -33,6 +33,7 @@
  * ```
  */
 
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import type {
@@ -253,7 +254,7 @@ export interface AccessConfig {
 	defaultRole?: number;
 
 	/**
-	 * Update user's role on each login based on current IdP groups
+	 * Update user's role on each login based on current IdP groups or GitHub teams
 	 * When false, role is only set on first provisioning
 	 * @default false
 	 */
@@ -267,8 +268,9 @@ export interface AccessConfig {
 	syncName?: boolean;
 
 	/**
-	 * Map IdP group names to EmDash role levels
-	 * First match wins if user is in multiple groups
+	 * Map IdP group names (or group IDs, see `matchGroupsBy`) or GitHub
+	 * org/team names to EmDash role levels
+	 * First match wins, checking groups before teams in identity response order
 	 *
 	 * @example
 	 * ```ts
@@ -280,6 +282,16 @@ export interface AccessConfig {
 	 * ```
 	 */
 	roleMapping?: Record<string, number>;
+
+	/**
+	 * Which IdP group field `roleMapping` keys are compared with.
+	 * Group names are not unique in every directory, and some directories let
+	 * members create groups, so a group named like a mapped key receives its
+	 * role. Use `"id"` to match the group's stable ID instead.
+	 * GitHub teams are always matched by `org/team` name.
+	 * @default "name"
+	 */
+	matchGroupsBy?: "name" | "id";
 }
 
 /**
@@ -549,12 +561,18 @@ export function access(config: AccessConfig): AuthDescriptor {
  * paid-plan binding, sandboxed plugins are disabled at build time.
  * Requires `wrangler` to be installed; other config helpers do not need it.
  *
+ * When `cloudflare.config.ts` exists in the working directory, the runner is
+ * always returned and a missing `LOADER` binding is reported when the Worker
+ * starts, because that file can only be evaluated asynchronously.
+ *
  * @example
  * ```ts
  * sandboxRunner: sandbox()
  * ```
  */
 export function sandbox(): string | undefined {
+	if (existsSync("cloudflare.config.ts")) return "@emdash-cms/cloudflare/sandbox";
+
 	const environment = process.env.CLOUDFLARE_ENV;
 	const { unstable_readConfig }: typeof import("wrangler") = require("wrangler");
 	const config = unstable_readConfig(environment ? { env: environment } : {}, {

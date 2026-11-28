@@ -9,11 +9,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import type { AuthProviderDescriptor } from "../../auth/types.js";
 import type { MediaProviderDescriptor } from "../../media/types.js";
-import { defaultSeed } from "../../seed/default.js";
+import { resolveSeed } from "../../seed/resolve.js";
 import type { PluginDescriptor } from "./runtime.js";
 
 const TS_SOURCE_EXT_RE = /^\.(ts|tsx|mts|cts|jsx)$/;
@@ -624,57 +624,13 @@ export function generateRoomEngineModule(coEditing: boolean): string {
  * generate noisy logs.
  */
 export function generateSeedModule(projectRoot: string, warnOnFallback = false): string {
-	let userSeedJson: string | null = null;
-	let mediaBasePath: string | undefined;
+	const resolved = resolveSeed(projectRoot);
 
-	// Try .emdash/seed.json
-	try {
-		const seedPath = resolve(projectRoot, ".emdash", "seed.json");
-		const content = readFileSync(seedPath, "utf-8");
-		JSON.parse(content); // validate
-		userSeedJson = content;
-		mediaBasePath = dirname(seedPath);
-	} catch {
-		// Not found, try next
-	}
-
-	// Try package.json → emdash.seed reference
-	if (!userSeedJson) {
-		try {
-			const pkgPath = resolve(projectRoot, "package.json");
-			const pkgContent = readFileSync(pkgPath, "utf-8");
-			const pkg: { emdash?: { seed?: string } } = JSON.parse(pkgContent);
-
-			if (pkg.emdash?.seed) {
-				const seedPath = resolve(projectRoot, pkg.emdash.seed);
-				const content = readFileSync(seedPath, "utf-8");
-				JSON.parse(content); // validate
-				userSeedJson = content;
-				mediaBasePath = dirname(seedPath);
-			}
-		} catch {
-			// Not found
-		}
-	}
-
-	// Try conventional seed/seed.json fallback
-	if (!userSeedJson) {
-		try {
-			const seedPath = resolve(projectRoot, "seed", "seed.json");
-			const content = readFileSync(seedPath, "utf-8");
-			JSON.parse(content); // validate
-			userSeedJson = content;
-			mediaBasePath = dirname(seedPath);
-		} catch {
-			// Not found
-		}
-	}
-
-	if (userSeedJson) {
+	if (resolved.source !== "default") {
 		return [
-			`export const userSeed = ${userSeedJson};`,
+			`export const userSeed = ${resolved.json};`,
 			`export const seed = userSeed;`,
-			`export const mediaBasePath = ${JSON.stringify(mediaBasePath)};`,
+			`export const mediaBasePath = ${JSON.stringify(resolved.mediaBasePath)};`,
 		].join("\n");
 	}
 
@@ -688,7 +644,7 @@ export function generateSeedModule(projectRoot: string, warnOnFallback = false):
 	}
 	return [
 		`export const userSeed = null;`,
-		`export const seed = ${JSON.stringify(defaultSeed)};`,
+		`export const seed = ${JSON.stringify(resolved.seed)};`,
 		`export const mediaBasePath = undefined;`,
 	].join("\n");
 }

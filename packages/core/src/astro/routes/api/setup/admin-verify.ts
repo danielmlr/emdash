@@ -16,7 +16,7 @@ import { apiError, apiSuccess, handleError } from "#api/error.js";
 import { isParseError, parseBody } from "#api/parse.js";
 import { getPublicOrigin } from "#api/public-url.js";
 import { setupAdminVerifyBody } from "#api/schemas.js";
-import { createFirstAdmin } from "#api/setup-complete.js";
+import { completeAdminSetup } from "#api/setup.js";
 import { getSiteTitle } from "#api/site-title.js";
 import { getConfiguredAllowedOrigins, validateAllowedOrigins } from "#auth/allowed-origins.js";
 import { createChallengeStore } from "#auth/challenge-store.js";
@@ -109,25 +109,19 @@ export const POST: APIRoute = async ({ cookies, request, locals, session }) => {
 			challengeStore,
 		);
 
-		const user = await createFirstAdmin(emdash.db, {
+		const admin = await completeAdminSetup(emdash.db, {
 			email: setupState.email,
-			name: setupState.name ?? null,
+			name: setupState.name,
+			onCreated: (created) => registerPasskey(adapter, created.id, verified, "Setup passkey"),
 		});
-		if (!user) {
+		if (admin.status === "admin_exists") {
 			return apiError("ADMIN_EXISTS", "Admin user already exists", 400);
 		}
-
-		// Register the passkey
-		await registerPasskey(adapter, user.id, verified, "Setup passkey");
-
-		// Mark setup as complete
-		await options.set("emdash:setup_complete", true);
+		const user = admin.admin;
 
 		// Authenticate the newly created admin so the dashboard opens immediately.
 		await startUserSession(emdash.db, session, user.id);
 
-		// Clean up setup state and the session nonce cookie
-		await options.delete("emdash:setup_state");
 		cookies.delete(SETUP_NONCE_COOKIE, { path: "/_emdash/" });
 
 		return apiSuccess({

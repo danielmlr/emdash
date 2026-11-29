@@ -3,6 +3,10 @@ import { join } from "node:path";
 
 import { describeProviderConformance } from "@emdash-cms/fleet/conformance";
 
+import {
+	name as packageName,
+	version as packageVersion,
+} from "../../package.json" with { type: "json" };
 import { createCloudflareProvider } from "../../src/fleet/provider.js";
 import { FakeCloudflare } from "./fake-cloudflare.js";
 
@@ -27,6 +31,12 @@ describeProviderConformance("Cloudflare", {
 			fetchSite: account.siteFetch,
 			siteUrl: (key) => `https://${key}.example.com`,
 			async prepareProject(projectDir, build) {
+				const installed = join(projectDir, "node_modules", packageName);
+				await mkdir(installed, { recursive: true });
+				await writeFile(
+					join(installed, "package.json"),
+					JSON.stringify({ name: packageName, version: packageVersion }),
+				);
 				await mkdir(join(projectDir, "dist", "server"), { recursive: true });
 				await writeFile(
 					join(projectDir, "dist", "server", "wrangler.json"),

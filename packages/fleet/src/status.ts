@@ -6,6 +6,7 @@ import { commandResult, type CommandResult, type SiteResult, type SiteStatus } f
 import { selectSites, type SiteSelection } from "./selection.js";
 import { HEALTH_PATH, healthSchema, send, versionSchema } from "./site-http.js";
 import { resolveSiteToken, siteTokenSource, type TokenSource } from "./site-token.js";
+import { platformReader } from "./status-platform.js";
 
 const CORE_UPDATE_PATH = "/_emdash/api/admin/core-update";
 
@@ -28,6 +29,23 @@ export interface StatusSite extends SiteResult {
 	token: TokenSource;
 	/** Why the renewed token couldn't be saved to the `emdash login` store. It worked for this run. */
 	tokenUnsaved?: string;
+	/** Whether the site's marker says it was removed. Only when the platform was read. */
+	removed?: boolean;
+	removedAt?: string;
+	/**
+	 * How many core migrations of the project's build the site's database lacks.
+	 * Only for a `shared` site whose project is built, when the platform was read.
+	 */
+	pendingMigrations?: number;
+}
+
+export interface StatusResult extends CommandResult<StatusSite> {
+	/**
+	 * The provider that was asked whether each site was removed and for its
+	 * pending migrations. Left out when the config names none or its credential
+	 * isn't set; the sites then carry neither value.
+	 */
+	provider?: string;
 }
 
 export interface StatusOptions {
@@ -198,18 +216,23 @@ async function mapConcurrently<Item, Result>(
  * route and, for a site with a token, the newest version it knows of. It
  * changes nothing, apart from renewing a stored token that has expired and
  * saving the new one. A site's token is sent only after the site answered as
- * EmDash.
+ * EmDash. When the config names a provider and its credential is set, each
+ * site also says whether it was removed and how many migrations are pending,
+ * and a removed site that doesn't answer as EmDash is `skipped`, not `failed`.
  */
 export async function status(
 	fleet: LoadedFleet,
 	options: StatusOptions = {},
-): Promise<CommandResult<StatusSite>> {
+): Promise<StatusResult> {
 	const sites = selectSites(fleet, options.select);
 	const env = options.env ?? process.env;
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY);
-	return commandResult(
-		"status",
-		await mapConcurrently(sites, concurrency, (site) => siteStatus(site, env, timeoutMs)),
-	);
+	const platform = platformReader(fleet, env);
+	const read = await mapConcurrently(sites, concurrency, async (site) => {
+		const result = await siteStatus(site, env, timeoutMs);
+		await platform?.read(site, result);
+		return result;
+	});
+	return { ...commandResult("status", read), ...(platform ? { provider: platform.provider } : {}) };
 }

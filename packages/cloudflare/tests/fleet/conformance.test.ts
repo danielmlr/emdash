@@ -54,6 +54,20 @@ describeProviderConformance("Cloudflare", {
 					}),
 				);
 			},
+			async prepareRepositoryProject(projectDir, build) {
+				await writeFile(
+					join(projectDir, "wrangler.jsonc"),
+					`{
+	// The site's own Wrangler config, as a template holds it
+	"name": "template-site",
+	"main": "./src/worker.ts",
+	"d1_databases": [{ "binding": "DB", "database_name": "template-site" }],
+	"r2_buckets": [{ "binding": "MEDIA", "bucket_name": "template-site-media" }],
+	"kv_namespaces": [{ "binding": "${build.otherStorage}" }],
+}
+`,
+				);
+			},
 			exhaustSchedules() {
 				account.cronTriggerLimit = 0;
 			},

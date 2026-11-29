@@ -36,6 +36,7 @@ export interface UnpublishOptions {
  */
 export interface ReleaseSettings {
 	requireProvenance: boolean;
+	confirmation: "always" | "escalation-only";
 }
 
 export interface UnpublishResult {
@@ -84,9 +85,10 @@ export function unpublishNotes(result: UnpublishResult): string[] {
 		"Published version numbers stay used. Publishing one again, even with `publish --allow-overwrite`, does not bring it back, so a re-publish needs a new version.",
 	];
 	if (result.releaseSettings) {
-		const provenance = result.releaseSettings.requireProvenance ? "required" : "optional";
+		const { requireProvenance, confirmation } = result.releaseSettings;
+		const provenance = requireProvenance ? "required" : "optional";
 		notes.push(
-			`This package has delegated release settings. A profile that \`publish\` creates again does not carry them: run \`emdash-plugin profile setup --provenance ${provenance}\` after re-publishing.`,
+			`This package has delegated release settings. A profile that \`publish\` creates again does not carry them: run \`emdash-plugin profile setup --provenance ${provenance} --confirmation ${confirmation}\` after re-publishing.`,
 		);
 	}
 	return notes;
@@ -105,7 +107,10 @@ function readReleaseSettings(profile: unknown): ReleaseSettings | null {
 	if (!requireProvenance && policy.approvers === undefined && policy.confirmation === undefined) {
 		return null;
 	}
-	return { requireProvenance };
+	return {
+		requireProvenance,
+		confirmation: policy.confirmation === "always" ? "always" : "escalation-only",
+	};
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

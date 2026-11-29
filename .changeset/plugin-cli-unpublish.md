@@ -10,4 +10,4 @@ Run it from the plugin directory, or pass the package slug as an argument. The c
 emdash-plugin unpublish --yes
 ```
 
-Sites that installed the plugin keep their copy. Published version numbers stay used, so a later re-publish needs a new version. If the package used delegated releases, run `emdash-plugin profile setup` again after re-publishing.
+Sites that installed the plugin keep their copy. Published version numbers stay used, so a later re-publish needs a new version. If the package used delegated releases, run the `emdash-plugin profile setup` command that `unpublish` prints after re-publishing, so the earlier release settings come back.

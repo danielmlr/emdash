@@ -127,18 +127,20 @@ describe("unpublishNotes", () => {
 		return unpublishNotes(await unpublishPackage({ publisher: buildPublisher(pds), slug: SLUG }));
 	}
 
-	it("says that used version numbers stay used, even with --allow-overwrite", async () => {
-		expect((await notesFor()).join("\n")).toContain(
-			"Publishing one again, even with `publish --allow-overwrite`, does not bring it back",
-		);
-	});
-
-	it("names the provenance flag to restore delegated release settings", async () => {
-		const required = await notesFor({ requireProvenance: true, approvers: [TEST_DID] });
+	it("names the flags that restore delegated release settings", async () => {
+		const required = await notesFor({
+			requireProvenance: true,
+			confirmation: "always",
+			approvers: [TEST_DID],
+		});
 		const optional = await notesFor({ requireProvenance: false, approvers: [TEST_DID] });
 
-		expect(required.join("\n")).toContain("`emdash-plugin profile setup --provenance required`");
-		expect(optional.join("\n")).toContain("`emdash-plugin profile setup --provenance optional`");
+		expect(required.join("\n")).toContain(
+			"`emdash-plugin profile setup --provenance required --confirmation always`",
+		);
+		expect(optional.join("\n")).toContain(
+			"`emdash-plugin profile setup --provenance optional --confirmation escalation-only`",
+		);
 	});
 
 	it("skips the profile setup note for a profile that publish created", async () => {

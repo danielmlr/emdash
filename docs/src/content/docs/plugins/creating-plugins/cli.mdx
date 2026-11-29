@@ -194,7 +194,7 @@ Unpublishing hides the package; it does not erase it:
 - Release records and their bundles stay in your repository and remain publicly readable.
 - Published version numbers stay used. To publish the package again, run `publish` with a new version; `publish --allow-overwrite` does not bring back an existing version.
 
-`publish` creates a new package profile without delegated release settings. If the package used [`profile setup`](#profile-setup), run it again after re-publishing.
+`publish` creates a new package profile without delegated release settings. If the package used [`profile setup`](#profile-setup), run it again after re-publishing with the `--provenance` and `--confirmation` values that `unpublish` printed. Without them, `profile setup` can keep the optional provenance that `publish` wrote and falls back to `escalation-only`.
 
 ## `profile setup`
 

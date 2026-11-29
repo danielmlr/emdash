@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -12,6 +12,7 @@ import {
 	type FleetProvider,
 	type LimitReport,
 	type ProviderContext,
+	type RepositoryConfig,
 	type ResourceKind,
 	type ResourceRef,
 	type ResourceReport,
@@ -46,6 +47,13 @@ import {
 	type WranglerConfig,
 } from "./deploy-config.js";
 import { r2RestStorage } from "./r2-storage.js";
+import {
+	parseRepositoryConfig,
+	REPOSITORY_CONFIG_FILES,
+	requireRepositoryConfig,
+	siteRepositoryConfig,
+	UNSUPPORTED_CONFIG_FILES,
+} from "./repository-config.js";
 
 const TOKEN_ENV = "CLOUDFLARE_API_TOKEN";
 /** Workers Paid limits, from Cloudflare's Workers limits page. */
@@ -642,6 +650,102 @@ class CloudflareProvider implements FleetProvider {
 			await writeFile(path, json);
 		}
 		return { path };
+	}
+
+	async writeRepositoryConfig(site: SiteSpec, projectDir: string): Promise<RepositoryConfig> {
+		const file = REPOSITORY_CONFIG_FILES.find((name) => existsSync(join(projectDir, name)));
+		const other = UNSUPPORTED_CONFIG_FILES.find((name) => existsSync(join(projectDir, name)));
+		if (file && other) {
+			throw new FleetProviderError(
+				"BUILD_INVALID",
+				`The project has both ${file} and ${other}. The tool writes a site's resources into ${file} only, and a deploy that reads ${other} wouldn't get them. Use a template without ${other}.`,
+			);
+		}
+		if (!file) {
+			throw new FleetProviderError(
+				"BUILD_INVALID",
+				other
+					? `The project's Wrangler config is ${other}, which the tool can't write a site's resources into. Use a template with a wrangler.jsonc.`
+					: "The project has no wrangler.jsonc or wrangler.json to write the site's resources into.",
+			);
+		}
+		const path = join(projectDir, file);
+		const current = await readFile(path, "utf8");
+		const own = this.#bindings;
+		const source = parseRepositoryConfig(current, file);
+		this.#requireCopyable(site, source);
+		requireRepositoryConfig(
+			source,
+			file,
+			(binding) =>
+				!this.#isOther(site, binding) &&
+				binding.binding !== own.database &&
+				binding.binding !== own.media &&
+				binding.binding !== own.session,
+		);
+		const declared = storageBindings(source);
+		// The adapter adds the session binding at build time when the config leaves it out.
+		if (!declared.some(({ type, binding }) => type === "kv" && binding === own.session)) {
+			declared.push({ type: "kv", binding: own.session });
+		}
+		if (!declared.some(({ type, binding }) => type === "d1" && binding === own.database)) {
+			throw new FleetProviderError(
+				"BUILD_INVALID",
+				`${file} binds no D1 database as ${own.database}. Name the project's database binding in the provider's \`bindings\`.`,
+			);
+		}
+
+		const resources = new Map<string, SiteResource>();
+		const otherStorage: ResourceRef[] = [];
+		for (const binding of declared) {
+			if (this.#isOther(site, binding)) {
+				// oxlint-disable-next-line no-await-in-loop -- one resource at a time, within the request budget
+				const ref = await this.#ensure(
+					"otherStorage",
+					binding.type,
+					otherStorageName(site, binding.binding),
+					binding.binding,
+				);
+				otherStorage.push(ref);
+				resources.set(binding.binding, { name: ref.name, id: ref.id });
+				continue;
+			}
+			let name: string | undefined;
+			if (binding.binding === own.database) name = site.names.database;
+			else if (binding.binding === own.media) name = site.names.mediaStorage;
+			else if (binding.binding === own.session) name = site.names.sessionStore;
+			if (!name) continue;
+			// oxlint-disable-next-line no-await-in-loop -- one lookup at a time, within the request budget
+			const found = await this.#find(binding.type, name);
+			if (!found && !this.#run.dryRun) {
+				throw new FleetProviderError(
+					"PLATFORM_ERROR",
+					`${name}, the site's resource for the binding ${binding.binding}, doesn't exist yet.`,
+				);
+			}
+			resources.set(binding.binding, found ?? { name, id: `<${binding.binding} id>` });
+		}
+
+		const attached = (await this.#domains(site)).length > 0;
+		const next = siteRepositoryConfig(current, {
+			file,
+			workerName: site.names.deployment,
+			sessionBinding: own.session,
+			resource: (binding) => resources.get(binding.binding),
+			...(attached ? { customDomain: site.names.domain } : {}),
+		});
+		if (next === current) return { files: [], otherStorage };
+		if (this.#run.dryRun) this.#run.log(`write ${file}\n${next}`);
+		else await writeFile(path, next);
+		return { files: [file], otherStorage };
+	}
+
+	pipelineSetup(site: SiteSpec): string[] {
+		return [
+			"Workers Builds, or a workflow that runs `wrangler deploy`, can be that pipeline.",
+			`The pipeline needs a Cloudflare API token of its own, with Workers: Editor for ${site.names.deployment}, plus D1: Editor if it runs migrations. A workflow reads it from the secret ${TOKEN_ENV}, and the account from CLOUDFLARE_ACCOUNT_ID (${this.#options.accountId}).`,
+			`Such a token can deploy the Worker while ${site.names.domain} is attached, as long as the deploy doesn't change the domain. The committed Wrangler config has the domain as the tool attached it, so leave \`routes\` in it as it is.`,
+		];
 	}
 
 	async migrationTarget(_site: SiteSpec, configPath: string): Promise<string[]> {

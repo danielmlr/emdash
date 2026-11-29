@@ -288,6 +288,7 @@ describe("provision", () => {
 				...commands.dependencies,
 				migrator: {
 					status: (migration) => migrator!.status(migration),
+					check: (migration) => migrator!.check(migration),
 					async apply(migration, state) {
 						const applied = await migrator!.apply(migration, state);
 						await withSiteDatabase((db) =>

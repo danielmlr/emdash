@@ -1,4 +1,4 @@
-name: PR Maintenance
+name: TAL triage test
 
 on:
   pull_request:

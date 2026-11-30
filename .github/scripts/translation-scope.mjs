@@ -15,6 +15,10 @@ function isTranslationFile(path) {
 	return isTranslationCatalog(path) || CHANGESET.test(path) || LOCALE_REGISTRATION.has(path);
 }
 
+export function isTranslationOnly(paths) {
+	return paths.some(isTranslationCatalog) && paths.every(isTranslationFile);
+}
+
 // The files that don't belong in a PR that changes a translation catalog, or an
 // empty list when no catalog changed.
 export function unexpectedTranslationFiles(paths) {

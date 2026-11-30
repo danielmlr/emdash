@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isTranslationCatalog, unexpectedTranslationFiles } from "./translation-scope.mjs";
+import {
+	isTranslationCatalog,
+	isTranslationOnly,
+	unexpectedTranslationFiles,
+} from "./translation-scope.mjs";
 
 describe("translation scope", () => {
 	it("recognizes translation catalogs", () => {
@@ -43,5 +47,25 @@ describe("translation scope", () => {
 			unexpectedTranslationFiles(["packages/admin/src/components/Editor.tsx", ".changeset/a.md"]),
 			[],
 		);
+	});
+
+	it("tells translation-only changes from mixed ones", () => {
+		const catalog = "packages/admin/src/locales/sk/messages.po";
+		assert.equal(isTranslationOnly([catalog]), true);
+		assert.equal(
+			isTranslationOnly([
+				catalog,
+				"packages/admin/src/locales/locales.ts",
+				"packages/admin/src/locales/day-picker.ts",
+				".changeset/slovak-admin-locale.md",
+			]),
+			true,
+		);
+		assert.equal(isTranslationOnly([catalog, "packages/admin/src/components/Editor.tsx"]), false);
+		assert.equal(
+			isTranslationOnly(["packages/admin/src/locales/locales.ts", ".changeset/a.md"]),
+			false,
+		);
+		assert.equal(isTranslationOnly([]), false);
 	});
 });

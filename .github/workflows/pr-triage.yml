@@ -216,6 +216,11 @@ jobs:
             labels.add(sizeLabel);
 
             // --- Area labels ---
+            const { isTranslationOnly, unexpectedTranslationFiles } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/translation-scope.mjs`
+            );
+            const filenames = files.map(f => f.filename);
+            const translationOnly = isTranslationOnly(filenames);
             const areaMap = {
               'area/core': (f) => f.startsWith('packages/core/'),
               'area/admin': (f) => f.startsWith('packages/admin/'),
@@ -233,6 +238,10 @@ jobs:
                   labels.add(label);
                 }
               }
+            }
+            if (translationOnly) {
+              labels.delete('area/admin');
+              labels.add('area/translations');
             }
 
             // --- Merge conflict detection ---
@@ -270,6 +279,7 @@ jobs:
               'area/ci': '000000',
               'area/auth': 'd4c5f9',
               'area/cloudflare': 'f9a825',
+              'area/translations': '0e8a16',
               'needs-rebase': 'e11d48',
             };
 
@@ -320,6 +330,12 @@ jobs:
               }
             }
 
+            // area/translations replaces area/admin, so drop whichever no longer applies
+            const staleArea = translationOnly ? 'area/admin' : 'area/translations';
+            if (currentLabels.has(staleArea)) {
+              await safeRemoveLabel(staleArea);
+            }
+
             // Remove needs-rebase if PR is now mergeable
             if (!labels.has('needs-rebase') && currentLabels.has('needs-rebase')) {
               await safeRemoveLabel('needs-rebase');
@@ -339,10 +355,7 @@ jobs:
             core.info(`Applied labels: ${[...labels].join(', ')}`);
 
             // --- Translation scope ---
-            const { unexpectedTranslationFiles } = await import(
-              `${process.env.GITHUB_WORKSPACE}/.github/scripts/translation-scope.mjs`
-            );
-            const unexpected = unexpectedTranslationFiles(files.map(f => f.filename));
+            const unexpected = unexpectedTranslationFiles(filenames);
             const scopeMarker = '<!-- translation-scope -->';
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,

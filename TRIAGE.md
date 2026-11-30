@@ -312,6 +312,7 @@ On PRs, area labels are applied automatically from the changed file paths. On is
 - `area/docs` for documentation.
 - `area/cli` for command-line tooling.
 - `area/ci` for GitHub Actions, release automation, tests, and repository tooling.
+- `area/translations` for admin translation catalogs. A PR that changes only translations gets it instead of `area/admin`.
 
 Use one or two. If an issue spans many areas, label the primary area and explain the overlap in a comment.
 

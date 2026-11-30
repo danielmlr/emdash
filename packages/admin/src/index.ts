@@ -62,4 +62,3 @@ export {
 	resolveLocale,
 } from "./locales/index.js";
 export type { SupportedLocale } from "./locales/index.js";
-// x

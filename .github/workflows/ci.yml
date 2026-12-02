@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, daniel/fleet-3b2-cloudflare-provider-ci]
   pull_request:
   merge_group:
 

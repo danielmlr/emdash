@@ -281,7 +281,7 @@ async function checkCloudflare(token: string, account: string, hostname: string)
 	const names: string[] = (zones.body?.result ?? []).map((zone: { name: string }) => zone.name);
 	const zone = names.some((name) => hostname === name || hostname.endsWith(`.${name}`));
 	const refused = answers.filter((answer) => answer.status !== 200);
-	spinner.stop(refused.length ? "Something is missing" : "Workers, D1, R2 and KV answer");
+	spinner.stop(refused.length ? "Something is missing" : "Can read Workers, D1, R2 and KV");
 	for (const { label, status } of refused) {
 		clack.log.error(`${label}: Cloudflare answered HTTP ${status} for this account.`);
 	}

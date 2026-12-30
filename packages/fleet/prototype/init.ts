@@ -362,7 +362,7 @@ async function wizard(): Promise<void> {
 		}
 	}
 
-	clack.log.step("1 of 4  Fleet");
+	clack.log.step("Step 1 of 3: Your fleet and its first site");
 	const name = await field("name", { message: "Fleet name", placeholder: "example-agency" });
 	clack.log.message(
 		`Now one site to start with. You add the others to ${basename(configPath)} later, so you won't be asked for them here.`,
@@ -400,7 +400,7 @@ async function wizard(): Promise<void> {
 				})
 			: "";
 
-	clack.log.step("2 of 4  Cloudflare");
+	clack.log.step("Step 2 of 3: Cloudflare");
 	const cloudflare = await obtain(
 		wranglerLogin({
 			command: process.env.PROTOTYPE_WRANGLER ?? "wrangler",
@@ -425,7 +425,7 @@ async function wizard(): Promise<void> {
 		cloudflare !== undefined &&
 		(await checkCloudflare(cloudflare.value, accountId, new URL(url).hostname));
 
-	clack.log.step("3 of 4  GitHub");
+	clack.log.step("Step 3 of 3: GitHub");
 	if (layout === "shared") clack.log.info("Not needed: no site has a repository of its own.");
 	else {
 		const github = await obtain(
@@ -444,7 +444,6 @@ async function wizard(): Promise<void> {
 		} else ready = false;
 	}
 
-	clack.log.step("4 of 4  Done");
 	writeConfig(configText({ name, accountId, site, url, layout, project, repository }), overwrite);
 	clack.log.success(`Wrote ${basename(configPath)}`);
 	const missing = missingPackages();
